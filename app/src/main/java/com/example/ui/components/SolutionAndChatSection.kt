@@ -67,6 +67,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.core.FormattedStudyText
+import com.example.core.MathTextFormatter
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.SessionWithMessages
 import com.example.model.EducationLevel
@@ -262,7 +264,11 @@ fun SolutionAndChatSection(
                     }
                     IconButton(
                         onClick = {
-                            clipboard.setText(AnnotatedString(session.finalAnswer))
+                            clipboard.setText(
+                                AnnotatedString(
+                                    MathTextFormatter.formatToReadableText(session.finalAnswer)
+                                )
+                            )
                             onCopyMessage()
                         },
                         modifier = Modifier.size(48.dp)
@@ -279,11 +285,11 @@ fun SolutionAndChatSection(
                     shape = RoundedCornerShape(14.dp),
                     color = EmeraldContainer.copy(alpha = 0.55f)
                 ) {
-                    Text(
-                        text = session.finalAnswer,
+                    FormattedStudyText(
+                        rawText = session.finalAnswer,
                         style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
                         color = OnEmeraldContainer,
+                        stepHighlightColor = EmeraldSuccess,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(14.dp)
@@ -330,10 +336,12 @@ fun SolutionAndChatSection(
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
-                Text(
-                    text = session.detailedSteps,
+                FormattedStudyText(
+                    rawText = session.detailedSteps,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    splitSteps = true,
+                    stepHighlightColor = MaterialTheme.colorScheme.primary
                 )
             }
         }
@@ -376,8 +384,8 @@ fun SolutionAndChatSection(
                         color = MaterialTheme.colorScheme.tertiary
                     )
                 }
-                Text(
-                    text = session.similarExercise,
+                FormattedStudyText(
+                    rawText = session.similarExercise,
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -415,8 +423,8 @@ fun SolutionAndChatSection(
                             shape = RoundedCornerShape(12.dp),
                             color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
                         ) {
-                            Text(
-                                text = session.similarExerciseHint,
+                            FormattedStudyText(
+                                rawText = session.similarExerciseHint,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier
@@ -648,14 +656,15 @@ private fun ChatBubble(message: ChatMessageEntity) {
                 BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             }
         ) {
-            Text(
-                text = message.content,
+            FormattedStudyText(
+                rawText = message.content,
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (message.isUser) {
                     Color.White
                 } else {
                     MaterialTheme.colorScheme.onSurface
                 },
+                stepHighlightColor = if (message.isUser) Color.White else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
             )
         }
@@ -713,8 +722,8 @@ private fun StreamingAiBubble(text: String?) {
                     )
                 }
             } else {
-                Text(
-                    text = text,
+                FormattedStudyText(
+                    rawText = text,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)

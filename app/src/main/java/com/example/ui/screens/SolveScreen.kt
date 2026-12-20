@@ -164,6 +164,12 @@ fun SolveScreen(
         }
     }
 
+    LaunchedEffect(solveStatus) {
+        if (solveStatus is SolveStatus.Loading || solveStatus is SolveStatus.Error) {
+            scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -493,7 +499,9 @@ fun SolveScreen(
                         }
                         OutlinedButton(
                             onClick = viewModel::solveProblem,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("retry_solve_button")
                         ) {
                             Text(stringResource(R.string.btn_retry))
                         }

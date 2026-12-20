@@ -51,3 +51,67 @@ data class SessionWithMessages(
     )
     val messages: List<ChatMessageEntity>
 )
+
+@Entity(tableName = "flashcard_decks")
+data class FlashcardDeckEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deckType: String,
+    val educationLevel: String,
+    val subject: String,
+    val title: String,
+    val sourceText: String,
+    val imagePath: String?,
+    val questionFilter: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "flashcards",
+    foreignKeys = [
+        ForeignKey(
+            entity = FlashcardDeckEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["deckId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("deckId")]
+)
+data class FlashcardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val deckId: Long,
+    val orderIndex: Int,
+    val question: String,
+    val optionA: String,
+    val optionB: String,
+    val optionC: String,
+    val optionD: String,
+    val correctOption: String,
+    val answerExplanation: String,
+    val selectedOption: String? = null,
+    val isMastered: Boolean = false
+)
+
+data class DeckWithCards(
+    @Embedded val deck: FlashcardDeckEntity,
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "deckId"
+    )
+    val cards: List<FlashcardEntity>
+)
+
+@Entity(tableName = "writing_drafts")
+data class WritingDraftEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val genre: String,
+    val style: String,
+    val educationLevel: String,
+    val topic: String,
+    val title: String,
+    val content: String,
+    val keyPointsNote: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)

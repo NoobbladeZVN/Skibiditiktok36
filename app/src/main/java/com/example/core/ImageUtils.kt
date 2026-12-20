@@ -35,15 +35,19 @@ object ImageUtils {
             try {
                 val bitmap = decodeScaledBitmapFromUri(context, sourceUri, MAX_IMAGE_DIMENSION)
                     ?: return@withContext null
+                val softwareBitmap = ensureSoftwareBitmap(bitmap)
                 val destDir = File(context.filesDir, "problem_images").apply { mkdirs() }
                 val destFile = File(destDir, "problem_${System.currentTimeMillis()}.jpg")
                 FileOutputStream(destFile).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                    softwareBitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
+                }
+                if (softwareBitmap !== bitmap) {
+                    softwareBitmap.recycle()
                 }
                 bitmap.recycle()
                 destFile.absolutePath
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to persist problem image locally", e)
+                Log.e(TAG, "Failed to persist problem image locally from $sourceUri", e)
                 null
             }
         }
@@ -80,32 +84,81 @@ object ImageUtils {
         uri: Uri,
         maxDimension: Int
     ): Bitmap? {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val source = ImageDecoder.createSource(context.contentResolver, uri)
-            ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val width = info.size.width
-                val height = info.size.height
-                val longest = max(width, height)
-                if (longest > maxDimension) {
-                    val ratio = maxDimension.toFloat() / longest.toFloat()
-                    decoder.setTargetSize(
-                        (width * ratio).roundToInt().coerceAtLeast(1),
-                        (height * ratio).roundToInt().coerceAtLeast(1)
-                    )
+        // 1. Try ImageDecoder on API 28+ first
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val source = ImageDecoder.createSource(context.contentResolver, uri)
+                return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val width = info.size.width
+                    val height = info.size.height
+                    val longest = max(width, height)
+                    if (longest > maxDimension) {
+                        val ratio = maxDimension.toFloat() / longest.toFloat()
+                        decoder.setTargetSize(
+                            (width * ratio).roundToInt().coerceAtLeast(1),
+                            (height * ratio).roundToInt().coerceAtLeast(1)
+                        )
+                    }
                 }
+            } catch (e: Exception) {
+                Log.w(TAG, "ImageDecoder failed for $uri, falling back to stream decode", e)
             }
-        } else {
+        }
+
+        // 2. Fallback: ContentResolver openInputStream + BitmapFactory
+        try {
             val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, boundsOpts)
             }
-            val sampleSize = calculateInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxDimension)
-            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return null
-            scaleDownIfNeeded(raw, maxDimension)
+            if (boundsOpts.outWidth > 0 && boundsOpts.outHeight > 0) {
+                val sampleSize = calculateInSampleSize(
+                    boundsOpts.outWidth,
+                    boundsOpts.outHeight,
+                    maxDimension
+                )
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                }
+                if (raw != null) {
+                    return scaleDownIfNeeded(raw, maxDimension)
+                }
+            } else {
+                val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+                if (raw != null) {
+                    return scaleDownIfNeeded(raw, maxDimension)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "ContentResolver stream decode failed for $uri", e)
+        }
+
+        // 3. Fallback: direct file:// path decode if applicable
+        if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+            try {
+                val raw = BitmapFactory.decodeFile(uri.path)
+                if (raw != null) {
+                    return scaleDownIfNeeded(raw, maxDimension)
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Direct file decode failed for $uri", e)
+            }
+        }
+
+        return null
+    }
+
+    private fun ensureSoftwareBitmap(bitmap: Bitmap): Bitmap {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            bitmap.config == Bitmap.Config.HARDWARE
+        ) {
+            bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
+        } else {
+            bitmap
         }
     }
 

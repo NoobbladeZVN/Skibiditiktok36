@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.File
 
 private const val TAG = "SolveViewModel"
 
@@ -46,6 +47,10 @@ class SolveViewModel(
 
     private val _pendingImageUri = MutableStateFlow<Uri?>(null)
     val pendingImageUri: StateFlow<Uri?> = _pendingImageUri.asStateFlow()
+
+    // Cached local copy of the currently selected image so retries never lose URI access
+    private var cachedPendingImagePath: String? = null
+    private var imageSavedInSession: Boolean = false
 
     private val _solveStatus = MutableStateFlow<SolveStatus>(SolveStatus.Idle)
     val solveStatus: StateFlow<SolveStatus> = _solveStatus.asStateFlow()
@@ -87,8 +92,31 @@ class SolveViewModel(
     }
 
     fun setPendingImage(uri: Uri?) {
+        // Delete previous un-saved cached image if user swaps or removes it
+        if (!imageSavedInSession && cachedPendingImagePath != null) {
+            ImageUtils.deleteProblemImage(cachedPendingImagePath)
+        }
+        cachedPendingImagePath = null
+        imageSavedInSession = false
         _pendingImageUri.value = uri
-        if (uri != null && _inputWarning.value != null) _inputWarning.value = null
+
+        if (uri != null) {
+            if (_inputWarning.value != null) _inputWarning.value = null
+            // Eagerly persist local copy while temporary URI permission is guaranteed active
+            viewModelScope.launch {
+                val localPath = ImageUtils.saveProblemImageLocally(getApplication(), uri)
+                if (_pendingImageUri.value == uri) {
+                    if (localPath != null) {
+                        cachedPendingImagePath = localPath
+                    } else {
+                        _pendingImageUri.value = null
+                        _inputWarning.value = "Không thể đọc ảnh đã chọn. Bạn hãy chọn ảnh khác hoặc chụp lại nhé."
+                    }
+                } else {
+                    ImageUtils.deleteProblemImage(localPath)
+                }
+            }
+        }
     }
 
     fun clearInputWarning() {
@@ -118,30 +146,33 @@ class SolveViewModel(
             _solveStatus.value = SolveStatus.Loading
             _chatError.value = null
             _streamingReply.value = null
-            var savedImagePath: String? = null
             try {
-                if (imageUri != null) {
-                    savedImagePath = ImageUtils.saveProblemImageLocally(getApplication(), imageUri)
+                var localImagePath = cachedPendingImagePath?.takeIf { File(it).exists() }
+                if (imageUri != null && localImagePath == null) {
+                    localImagePath = ImageUtils.saveProblemImageLocally(getApplication(), imageUri)
+                        ?: throw IllegalStateException(
+                            "Không thể đọc ảnh đề bài đã chọn. Vui lòng chọn lại ảnh khác."
+                        )
+                    cachedPendingImagePath = localImagePath
                 }
+
                 val newSessionId = repository.solveAndSaveProblem(
                     level = _selectedLevel.value,
                     problemText = text,
-                    localImagePath = savedImagePath
+                    localImagePath = localImagePath
                 )
+                imageSavedInSession = true
                 _activeSessionId.value = newSessionId
                 _solveStatus.value = SolveStatus.Success
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Solve timed out after retries and fallback", e)
-                ImageUtils.deleteProblemImage(savedImagePath)
                 _solveStatus.value = SolveStatus.Error(
                     StudyRepository.toFriendlyVietnameseError(e)
                 )
             } catch (e: CancellationException) {
-                ImageUtils.deleteProblemImage(savedImagePath)
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to solve problem", e)
-                ImageUtils.deleteProblemImage(savedImagePath)
                 _solveStatus.value = SolveStatus.Error(
                     StudyRepository.toFriendlyVietnameseError(e)
                 )
@@ -195,6 +226,11 @@ class SolveViewModel(
     }
 
     fun startNewProblem() {
+        if (!imageSavedInSession && cachedPendingImagePath != null) {
+            ImageUtils.deleteProblemImage(cachedPendingImagePath)
+        }
+        cachedPendingImagePath = null
+        imageSavedInSession = false
         _activeSessionId.value = null
         _problemText.value = ""
         _pendingImageUri.value = null
